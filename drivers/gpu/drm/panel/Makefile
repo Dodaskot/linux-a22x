@@ -26,6 +26,7 @@ obj-$(CONFIG_DRM_PANEL_HIMAX_HX83112B) += panel-himax-hx83112b.o
 obj-$(CONFIG_DRM_PANEL_HIMAX_HX83112F) += panel-himax-hx83112f.o
 obj-$(CONFIG_DRM_PANEL_NOVATEK_NT36672C_A22X) += panel-novatek-nt36672c-a22x.o
 obj-$(CONFIG_DRM_PANEL_TRULY_FT8722_A22X) += panel-truly-ft8722-a22x.o
+obj-$(CONFIG_DRM_PANEL_TXD_ILI7807S_A22X) += panel-txd-ili7807s-a22x.o
 obj-$(CONFIG_DRM_PANEL_HIMAX_HX83121A) += panel-himax-hx83121a.o
 obj-$(CONFIG_DRM_PANEL_HIMAX_HX8394) += panel-himax-hx8394.o
 obj-$(CONFIG_DRM_PANEL_HYDIS_HV101HD1) += panel-hydis-hv101hd1.o

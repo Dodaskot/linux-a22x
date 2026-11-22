@@ -30,6 +30,17 @@
  * YourLocalTechGuy's postmarketOS fork of this kernel, here on the regulators of
  * this tree; not yet run on such a phone by this project). truly_native=0 takes
  * the framebuffer path.
+ *
+ * A TXD panel with the Ilitek ILI7807S TDDI can be driven the same way by its own
+ * panel driver (ili_native, off by default: 2026-11-22, written from Samsung's GPL
+ * sources and not yet run on such a phone). Display and touch are one chip there, and
+ * a reset of its touch part disturbs the display: on this path the panel driver owns
+ * the touch reset line as well (touch-reset-gpios, copied from the touch node) and
+ * resets the touch part right before its init commands; the touch driver binds only
+ * on this path. The vendor C-PHY timing of this panel differs from the other panels'
+ * (hs_zero 25, hs_trail 8 instead of 35, 26), so the DSI node changes in the same
+ * changeset. Without ili_native=1 such a phone keeps the framebuffer path, and its
+ * touch stays unused.
  */
 #define pr_fmt(fmt) "a22x-display: " fmt
 
@@ -45,6 +56,10 @@
 #define A22X_TIANMA_COMPATIBLE	"tianma,nt36672c-a22x"
 #define A22X_PANEL_TRULY	"ft8722_fhdp_wt_dsi_vdo_cphy_90hz_truly"
 #define A22X_TRULY_COMPATIBLE	"truly,ft8722-a22x"
+#define A22X_PANEL_ILI		"ili7807s_fhdp_wt_dsi_vdo_cphy_90hz_txd"
+#define A22X_ILI_COMPATIBLE	"txd,ili7807s-a22x"
+#define A22X_DSI_NODE		"/display-ml/dsi-ml@14013000"
+#define A22X_TOUCH_NODE		"/spi1@11010000/novatek@0"
 
 /* Test aid: take the fallback path on a JDI phone too. */
 static bool force_fallback;
@@ -62,6 +77,24 @@ module_param(tianma_native, bool, 0444);
  */
 static bool truly_native = true;
 module_param(truly_native, bool, 0444);
+
+/*
+ * A TXD panel with the Ilitek ILI7807S TDDI (2026-11-22): natively with its own panel
+ * driver, its touch part following it. Off until it has run on such a phone: =1 to try it.
+ */
+static bool ili_native;
+module_param(ili_native, bool, 0444);
+
+/*
+ * The vendor driver's C-PHY timing for the ILI7807S panel (phy_timcon hs_zero 25,
+ * hs_trail 8). Not __initdata: once applied it is part of the live tree.
+ */
+static __be32 a22x_ili_cphy_timing[] = { cpu_to_be32(25), cpu_to_be32(8) };
+static struct property a22x_ili_cphy_prop = {
+	.name = "mediatek,cphy-timing",
+	.length = sizeof(a22x_ili_cphy_timing),
+	.value = a22x_ili_cphy_timing,
+};
 
 static const char * const a22x_fallback_disable[] = {
 	"/display-ml/syscon@14000000",
@@ -146,6 +179,52 @@ static int __init a22x_select_panel(const char *compatible, const char *what)
 	return 0;
 }
 
+/*
+ * The ILI7807S panel driver instead of the JDI one, with the vendor C-PHY timing on
+ * the DSI node and the touch reset line on the panel node, in one changeset.
+ */
+static int __init a22x_select_ili(void)
+{
+	struct device_node *panel = of_find_node_by_path(A22X_PANEL_NODE);
+	struct device_node *dsi = of_find_node_by_path(A22X_DSI_NODE);
+	struct device_node *touch = of_find_node_by_path(A22X_TOUCH_NODE);
+	struct of_changeset ocs;
+	u32 reset[4];
+	int n = 0, ret = 0;
+
+	if (!panel || !dsi || !touch)
+		ret = -ENOENT;
+	if (!ret) {
+		n = of_property_count_u32_elems(touch, "reset-gpios");
+		if (n <= 0 || n > ARRAY_SIZE(reset))
+			ret = -EINVAL;
+	}
+	if (!ret)
+		ret = of_property_read_u32_array(touch, "reset-gpios", reset, n);
+
+	of_changeset_init(&ocs);
+	if (!ret)
+		ret = of_changeset_update_prop_string(&ocs, panel, "compatible",
+						      A22X_ILI_COMPATIBLE);
+	if (!ret)
+		ret = of_changeset_update_property(&ocs, dsi, &a22x_ili_cphy_prop);
+	if (!ret)
+		ret = of_changeset_add_prop_u32_array(&ocs, panel, "touch-reset-gpios", reset, n);
+	/* The changeset holds its own references to the nodes. */
+	of_node_put(panel);
+	of_node_put(dsi);
+	of_node_put(touch);
+	if (!ret)
+		ret = of_changeset_apply(&ocs);
+	if (ret) {
+		pr_err("cannot select the TXD ILI7807S panel driver: %d\n", ret);
+		of_changeset_destroy(&ocs);
+		return ret;
+	}
+	pr_info("TXD panel: native MediaTek display, ILI7807S driver, C-PHY timing 25 8\n");
+	return 0;
+}
+
 static bool a22x_other_panel(void)
 {
 	const char *bootargs;
@@ -196,6 +275,14 @@ static int __init a22x_display_select(void)
 	    !a22x_select_panel(A22X_TRULY_COMPATIBLE,
 			       "Truly panel: native MediaTek display, FT8722 driver"))
 		return 0;
+	if (a22x_bootargs_word(A22X_PANEL_ILI)) {
+		if (!ili_native)
+			pr_info("TXD ILI7807S panel: native driver not selected (ili_native=0)\n");
+		else if (force_fallback)
+			pr_info("ili_native ignored: force_fallback is set\n");
+		else if (!a22x_select_ili())
+			return 0;
+	}
 
 	of_changeset_init(&ocs);
 	for (i = 0; !ret && i < ARRAY_SIZE(a22x_fallback_disable); i++)

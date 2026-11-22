@@ -245,6 +245,16 @@ config DRM_PANEL_TRULY_FT8722_A22X
 	  control. Its touch part (TOUCHSCREEN_FOCALTECH_FT8722) follows the
 	  panel as a DRM panel follower.
 
+config DRM_PANEL_TXD_ILI7807S_A22X
+	tristate "TXD ILI7807S C-PHY panel for Galaxy A22 5G"
+	depends on OF && DRM_MIPI_DSI && BACKLIGHT_CLASS_DEVICE && REGULATOR
+	help
+	  Enable the 1080x2408 TXD panel with the Ilitek ILI7807S TDDI
+	  fitted to some Samsung Galaxy A22 5G units. The panel uses three
+	  C-PHY trios and supports 60 and 90 Hz modes with DCS brightness
+	  control. Its touch part (TOUCHSCREEN_ILITEK_ILI7807S_A22X) follows
+	  the panel as a DRM panel follower.
+
 config DRM_PANEL_HIMAX_HX83112B
 	tristate "Himax HX83112B-based DSI panel"
 	depends on OF
