@@ -819,6 +819,24 @@ config TOUCHSCREEN_FOCALTECH_FT8722
 	  panel is prepared and provides basic touch reporting. Gestures and
 	  factory-test interfaces are not supported.
 
+config TOUCHSCREEN_ILITEK_ILI7807S_A22X
+	bool "Ilitek ILI7807S SPI touchscreen (Galaxy A22 5G TXD panel)"
+	depends on SPI && OF
+	depends on DRM_PANEL || !DRM_PANEL
+	select CRC32
+	help
+	  Say Y here to enable support for the Ilitek ILI7807S touch
+	  controller connected over SPI, the touch part of the TXD panel of
+	  some Samsung Galaxy A22 5G units. The driver binds only when the
+	  ILI7807S panel name is in the kernel command line and the native
+	  ILI7807S panel driver (DRM_PANEL_TXD_ILI7807S_A22X) drives the
+	  display, so this must be built in.
+
+	  It loads the bundled TXD firmware into the controller's RAM each
+	  time its panel is prepared (never into flash) and provides basic
+	  touch reporting. Gestures and factory-test interfaces are not
+	  supported.
+
 config TOUCHSCREEN_RASPBERRYPI_FW
 	tristate "Raspberry Pi's firmware base touch screen support"
 	depends on RASPBERRYPI_FIRMWARE || (RASPBERRYPI_FIRMWARE=n && COMPILE_TEST)
