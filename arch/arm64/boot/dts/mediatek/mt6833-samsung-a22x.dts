@@ -596,7 +596,11 @@
 			 * Only the SD card supplies are described; the other
 			 * MT6360 rails keep their bootloader state.
 			 */
-			/* rear flash: FLED1 (vendor: torch 37.5 mA, strobe 750 mA / 1.248 s) */
+			/*
+			 * rear flash: FLED1 (vendor: torch 37.5 mA, strobe 750 mA / 1.248 s);
+			 * the torch goes up to 175 mA, the current of Samsung's factory torch
+			 * test, as in the recovery since 0.6.177
+			 */
 			led-controller {
 				compatible = "mediatek,mt6360-led";
 				#address-cells = <1>;
@@ -606,7 +610,7 @@
 					reg = <4>;
 					function = LED_FUNCTION_FLASH;
 					color = <LED_COLOR_ID_WHITE>;
-					led-max-microamp = <100000>;
+					led-max-microamp = <175000>;
 					flash-max-microamp = <750000>;
 					flash-max-timeout-us = <1248000>;
 				};
