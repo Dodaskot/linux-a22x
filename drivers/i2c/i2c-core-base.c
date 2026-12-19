@@ -45,6 +45,10 @@
 
 #include "i2c-core.h"
 
+#ifdef CONFIG_A22X_MAIN_ID
+#include "../misc/a22x-id/r1/i2c/a22x-r1-private.h"
+#endif
+
 #define CREATE_TRACE_POINTS
 #include <trace/events/i2c.h>
 
@@ -964,6 +968,10 @@ i2c_new_client_device(struct i2c_adapter *adap, struct i2c_board_info const *inf
 	bool need_put = false;
 	int status;
 
+#ifdef CONFIG_A22X_MAIN_ID
+	if (a22x_r1_ap(dev_of_node(&adap->dev)))
+		return ERR_PTR(-EPERM);
+#endif
 	client = kzalloc_obj(*client);
 	if (!client)
 		return ERR_PTR(-ENOMEM);
@@ -1910,6 +1918,10 @@ struct i2c_adapter *i2c_find_adapter_by_fwnode(struct fwnode_handle *fwnode)
 		return NULL;
 
 	adapter = i2c_verify_adapter(dev);
+#ifdef CONFIG_A22X_MAIN_ID
+	if (adapter && a22x_r1_ap(dev_of_node(dev)))
+		adapter = NULL;
+#endif
 	if (!adapter)
 		put_device(dev);
 
@@ -2288,6 +2300,11 @@ int __i2c_transfer(struct i2c_adapter *adap, struct i2c_msg *msgs, int num)
 
 		if (ret != -EAGAIN)
 			break;
+#ifdef CONFIG_A22X_MAIN_ID
+		/* Preserve the one-shot AP error without a second driver entry. */
+		if (a22x_r1_ap(dev_of_node(&adap->dev)))
+			break;
+#endif
 		if (time_after(jiffies, orig_jiffies + adap->timeout))
 			break;
 	}
@@ -2631,6 +2648,10 @@ struct i2c_adapter *i2c_get_adapter(int nr)
 
 	mutex_lock(&core_lock);
 	adapter = idr_find(&i2c_adapter_idr, nr);
+#ifdef CONFIG_A22X_MAIN_ID
+	if (adapter && a22x_r1_ap(dev_of_node(&adapter->dev)))
+		adapter = NULL;
+#endif
 	if (!adapter)
 		goto exit;
 

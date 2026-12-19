@@ -27,6 +27,12 @@
 #include <linux/slab.h>
 #include <linux/units.h>
 
+#ifdef CONFIG_A22X_MAIN_ID
+#include <linux/irq.h>
+#include "../../misc/a22x-id/r1/i2c/a22x-r1-private.h"
+#include "../../misc/a22x-id/r1/pmic/a22x-pmu-mark.h"
+#endif
+
 #define I2C_RS_TRANSFER			(1 << 4)
 #define I2C_ARB_LOST			(1 << 3)
 #define I2C_HS_NACKERR			(1 << 2)
@@ -292,6 +298,12 @@ struct mtk_i2c {
 	struct i2c_timings timing_info;
 
 	/* set in i2c probe */
+#ifdef CONFIG_A22X_MAIN_ID
+	unsigned long a22x_probe_hz;
+	struct a22x_pmu_mark a22x_status;
+	int a22x_irq;
+	bool a22x_held;
+#endif
 	void __iomem *base;		/* i2c base addr */
 	void __iomem *pdmabase;		/* dma base address*/
 	struct clk_bulk_data clocks[I2C_MT65XX_CLK_MAX]; /* clocks for i2c */
@@ -550,6 +562,11 @@ static void mtk_i2c_writew(struct mtk_i2c *i2c, u16 val,
 {
 	writew(val, i2c->base + i2c->dev_comp->regs[reg]);
 }
+
+#ifdef CONFIG_A22X_MAIN_ID
+#include "../../misc/a22x-id/r1/fifo/a22x-r1-timing.inc"
+#include "../../misc/a22x-id/r1/fifo/a22x-r1-fifo.inc"
+#endif
 
 static void mtk_i2c_init_hw(struct mtk_i2c *i2c)
 {
@@ -1245,6 +1262,15 @@ static int mtk_i2c_transfer(struct i2c_adapter *adap,
 	bool write_then_read_en = false;
 	struct mtk_i2c *i2c = i2c_get_adapdata(adap);
 
+#ifdef CONFIG_A22X_MAIN_ID
+	bool a22x_status;
+
+	if (i2c->a22x_irq || a22x_r1_ap(dev_of_node(&adap->dev))) {
+		if (!i2c->a22x_irq || i2c->a22x_held || adap->bus_regulator ||
+		    !a22x_r1_claim_id(adap, msgs, num))
+			return -EPERM;
+	}
+#endif
 	if (i2c->adap.bus_regulator) {
 		ret = regulator_enable(i2c->adap.bus_regulator);
 		if (ret)
@@ -1254,6 +1280,11 @@ static int mtk_i2c_transfer(struct i2c_adapter *adap,
 	ret = clk_bulk_enable(I2C_MT65XX_CLK_MAX, i2c->clocks);
 	if (ret)
 		goto err_regulator;
+#ifdef CONFIG_A22X_MAIN_ID
+	a22x_status = !i2c->a22x_irq && a22x_pmu_status_pair(adap, msgs, num);
+	if (a22x_status)
+		a22x_pmu_enter(&i2c->a22x_status);
+#endif
 
 	i2c->auto_restart = i2c->dev_comp->auto_restart;
 
@@ -1293,8 +1324,12 @@ static int mtk_i2c_transfer(struct i2c_adapter *adap,
 			left_num--;
 		}
 
-		/* always use DMA mode. */
-		ret = mtk_i2c_do_transfer(i2c, msgs, num, left_num);
+#ifdef CONFIG_A22X_MAIN_ID
+		if (i2c->a22x_irq)
+			ret = a22x_fifo_transfer(i2c, msgs, num, left_num);
+		else
+#endif
+			ret = mtk_i2c_do_transfer(i2c, msgs, num, left_num);
 		if (ret < 0)
 			goto err_exit;
 
@@ -1307,6 +1342,13 @@ static int mtk_i2c_transfer(struct i2c_adapter *adap,
 	ret = num;
 
 err_exit:
+#ifdef CONFIG_A22X_MAIN_ID
+	if (a22x_status)
+		a22x_pmu_leave(&i2c->a22x_status);
+	/* No DMA buffers. Preserve clocks on uncertain controller state. */
+	if (i2c->a22x_held)
+		return ret;
+#endif
 	clk_bulk_disable(I2C_MT65XX_CLK_MAX, i2c->clocks);
 err_regulator:
 	if (i2c->adap.bus_regulator)
@@ -1388,6 +1430,10 @@ static int mtk_i2c_probe(struct platform_device *pdev)
 	struct mtk_i2c *i2c;
 	int i, irq, speed_clk;
 
+#ifdef CONFIG_A22X_MAIN_ID
+	if (a22x_r1_ap(dev_of_node(&pdev->dev)) && !a22x_r1_claim_probe(pdev))
+		return -EPERM;
+#endif
 	i2c = devm_kzalloc(&pdev->dev, sizeof(*i2c), GFP_KERNEL);
 	if (!i2c)
 		return -ENOMEM;
@@ -1415,6 +1461,14 @@ static int mtk_i2c_probe(struct platform_device *pdev)
 	i2c->adap.quirks = i2c->dev_comp->quirks;
 	i2c->adap.timeout = 2 * HZ;
 	i2c->adap.retries = 1;
+#ifdef CONFIG_A22X_MAIN_ID
+	if (a22x_r1_ap(dev_of_node(&pdev->dev))) {
+		if (irq <= 0 || i2c->dev_comp != &mt8192_compat)
+			return -EXDEV;
+		i2c->a22x_irq = irq;
+		i2c->adap.retries = 0;
+	}
+#endif
 	/* A child's USB VBUS supply must not become the I2C bus supply. */
 	if (of_property_present(pdev->dev.of_node, "vbus-supply")) {
 		i2c->adap.bus_regulator = devm_regulator_get_optional(&pdev->dev, "vbus");
@@ -1469,7 +1523,13 @@ static int mtk_i2c_probe(struct platform_device *pdev)
 
 	strscpy(i2c->adap.name, I2C_DRV_NAME, sizeof(i2c->adap.name));
 
+#ifdef CONFIG_A22X_MAIN_ID
+	i2c->a22x_probe_hz = clk_get_rate(i2c->clocks[speed_clk].clk);
+	if (!i2c->a22x_irq)
+		mtk_i2c_set_speed(i2c, i2c->a22x_probe_hz);
+#else
 	mtk_i2c_set_speed(i2c, clk_get_rate(i2c->clocks[speed_clk].clk));
+#endif
 
 	if (i2c->dev_comp->max_dma_support > 32) {
 		ret = dma_set_mask(&pdev->dev,
@@ -1480,17 +1540,48 @@ static int mtk_i2c_probe(struct platform_device *pdev)
 		}
 	}
 
+#ifdef CONFIG_A22X_MAIN_ID
+	if (i2c->a22x_irq) {
+		/* Own the disabled AP interrupt before touching the controller.
+		 * The last free_irq() drops IRQ_DISABLE_UNLAZY on k166.
+		 */
+		ret = a22x_irq_quiet(irq);
+		if (ret)
+			return ret;
+		ret = devm_request_irq(&pdev->dev, irq, mtk_i2c_irq, IRQF_NO_AUTOEN,
+				       dev_name(&pdev->dev), i2c);
+		if (ret)
+			return ret;
+		irq_set_status_flags(irq, IRQ_DISABLE_UNLAZY);
+		ret = a22x_irq_quiet(irq);
+		if (ret)
+			return ret;
+	}
+#endif
+
 	ret = clk_bulk_prepare_enable(I2C_MT65XX_CLK_MAX, i2c->clocks);
 	if (ret) {
 		dev_err(&pdev->dev, "clock enable failed!\n");
 		return ret;
 	}
-	mtk_i2c_init_hw(i2c);
+#ifdef CONFIG_A22X_MAIN_ID
+	if (i2c->a22x_irq)
+		ret = a22x_fifo_setup(i2c);
+	else
+#endif
+		mtk_i2c_init_hw(i2c);
 	clk_bulk_disable(I2C_MT65XX_CLK_MAX, i2c->clocks);
+#ifdef CONFIG_A22X_MAIN_ID
+	if (ret)
+		goto err_bulk_unprepare;
+#endif
 
-	ret = devm_request_irq(&pdev->dev, irq, mtk_i2c_irq,
-			       IRQF_NO_SUSPEND | IRQF_TRIGGER_NONE,
-			       dev_name(&pdev->dev), i2c);
+#ifdef CONFIG_A22X_MAIN_ID
+	if (!i2c->a22x_irq)
+#endif
+		ret = devm_request_irq(&pdev->dev, irq, mtk_i2c_irq,
+				       IRQF_NO_SUSPEND | IRQF_TRIGGER_NONE,
+				       dev_name(&pdev->dev), i2c);
 	if (ret < 0) {
 		dev_err(&pdev->dev,
 			"Request I2C IRQ %d fail\n", irq);
@@ -1525,6 +1616,10 @@ static int mtk_i2c_suspend_noirq(struct device *dev)
 {
 	struct mtk_i2c *i2c = dev_get_drvdata(dev);
 
+#ifdef CONFIG_A22X_MAIN_ID
+	if (i2c->a22x_irq)
+		return -EBUSY;
+#endif
 	i2c_mark_adapter_suspended(&i2c->adap);
 	clk_bulk_unprepare(I2C_MT65XX_CLK_MAX, i2c->clocks);
 
@@ -1535,6 +1630,11 @@ static int mtk_i2c_resume_noirq(struct device *dev)
 {
 	int ret;
 	struct mtk_i2c *i2c = dev_get_drvdata(dev);
+
+#ifdef CONFIG_A22X_MAIN_ID
+	if (i2c->a22x_irq)
+		return -EBUSY;
+#endif
 
 	ret = clk_bulk_prepare_enable(I2C_MT65XX_CLK_MAX, i2c->clocks);
 	if (ret) {
@@ -1571,3 +1671,7 @@ module_platform_driver(mtk_i2c_driver);
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("MediaTek I2C Bus Driver");
 MODULE_AUTHOR("Xudong Chen <xudong.chen@mediatek.com>");
+
+#ifdef CONFIG_A22X_MAIN_ID
+#include "../../misc/a22x-id/r1/i2c/a22x-r1-mt65xx.inc"
+#endif

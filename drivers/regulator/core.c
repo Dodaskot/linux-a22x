@@ -3129,6 +3129,10 @@ static int _regulator_handle_consumer_disable(struct regulator *regulator)
 	return 0;
 }
 
+#ifdef CONFIG_A22X_MAIN_ID
+static bool a22x_r1_managed(const struct regulator_dev *rd);
+#endif
+
 /* locks held by regulator_enable() */
 static int _regulator_enable(struct regulator *regulator)
 {
@@ -3160,6 +3164,15 @@ static int _regulator_enable(struct regulator *regulator)
 		 * or was left on
 		 */
 		ret = _regulator_is_enabled(rdev);
+#ifdef CONFIG_A22X_MAIN_ID
+		/* Do not adopt a newly observed EN or assume a failed read
+		 * means off on a private status-only camera output.
+		 */
+		if (ret && rdev->dev.of_node && a22x_r1_managed(rdev)) {
+			ret = ret > 0 ? -EBUSY : ret;
+			goto err_consumer_disable;
+		}
+#endif
 		if (ret == -EINVAL || ret == 0) {
 			if (!regulator_ops_is_valid(rdev,
 					REGULATOR_CHANGE_STATUS)) {
@@ -5986,6 +5999,9 @@ static struct regulator_coupler generic_regulator_coupler = {
 	.attach_regulator = generic_coupler_attach,
 };
 
+#ifdef CONFIG_A22X_MAIN_ID
+#include "../misc/a22x-id/r1/supply/a22x-r1-regulator.inc"
+#endif
 /**
  * regulator_register - register regulator
  * @dev: the device that drive the regulator
@@ -6140,6 +6156,10 @@ regulator_register(struct device *dev,
 		goto wash;
 	}
 
+#ifdef CONFIG_A22X_MAIN_ID
+	if (!init_data && !config->ena_gpiod)
+		a22x_r1_attach(rdev);
+#endif
 	if (regulator_desc->init_cb) {
 		ret = regulator_desc->init_cb(rdev, config);
 		if (ret < 0)
@@ -6808,6 +6828,10 @@ static int regulator_late_cleanup(struct device *dev, void *data)
 	struct regulation_constraints *c = rdev->constraints;
 	int ret;
 
+#ifdef CONFIG_A22X_MAIN_ID
+	if (a22x_r1_managed(rdev))
+		return 0;
+#endif
 	if (c && c->always_on)
 		return 0;
 

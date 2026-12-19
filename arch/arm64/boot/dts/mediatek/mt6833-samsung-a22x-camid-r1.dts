@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include "mt6833-samsung-a22x-nfc-experimental.dts"
+
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * k166 A226B main ID candidate. No automatic probe or default pin state.
+ * Keep dormant until an outer owner supplies the exact board qualifications
+ * and bindings. GPIO93 is an analogue selector. Only its separately
+ * qualified cold path may change direction and PD, never the MCLK states.
+ */
+&pio_ml {
+	cam_mclk_off: camera-mclk-off {
+		phandle = <0x200>;
+		pins {
+			pinmux = <PINMUX_GPIO49__FUNC_GPIO49>;
+			drive-strength = <4>;
+		};
+	};
+
+	cam_mclk_on: camera-mclk-on {
+		phandle = <0x202>;
+		pins {
+			pinmux = <PINMUX_GPIO49__FUNC_CMMCLK0>;
+			drive-strength = <6>;
+		};
+	};
+
+	cam_mclk_ready: camera-mclk-ready {
+		phandle = <0x204>;
+		pins {
+			pinmux = <PINMUX_GPIO49__FUNC_GPIO49>;
+			drive-strength = <6>;
+		};
+	};
+};
+
+/ {
+	camera-power {
+		status = "disabled";
+		clocks = <&topckgen CLK_TOP_CAMTG_SEL>,
+			 <&topckgen CLK_TOP_UNIVPLL_192M_D8>;
+		clock-names = "camtg", "univpll-24m";
+		pinctrl-names = "mclk-off", "mclk-on", "mclk-ready";
+		pinctrl-0 = <&cam_mclk_off>;
+		pinctrl-1 = <&cam_mclk_on>;
+		pinctrl-2 = <&cam_mclk_ready>;
+		reset-gpios = <&pio_ml 54 GPIO_ACTIVE_LOW>;
+		avdd-enable-gpios = <&pio_ml 182 GPIO_ACTIVE_HIGH>;
+		dvdd-enable-gpios = <&pio_ml 94 GPIO_ACTIVE_HIGH>;
+		dvdd-1v1-gpios = <&pio_ml 131 GPIO_ACTIVE_HIGH>;
+		dvdd-1v2-gpios = <&pio_ml 93 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+// SPDX-License-Identifier: GPL-2.0-only
+/* R1 only. The stock drivers inspect "regulators" / "regulator" instead.
+ * No normal provider constraints, implicit upstream votes or boot enables.
+ */
+&mt6359 {
+	a22x-r1-regulators {
+		r1_vcamio: ldo_vcamio {
+			regulator-enable-ramp-delay = <1920>;
+		};
+	};
+};
+
+&mt6360 {
+	a22x-r1-regulator {
+		r1_vtp: ldo2 {};
+	};
+};
+
+&{/camera-power} {
+	vcamio-supply = <&r1_vcamio>;
+	vtp-supply = <&r1_vtp>;
+};
+
+// SPDX-License-Identifier: GPL-2.0-only
+/* No compatible parent, implicit default state, automatic probe or clients. */
+#include <dt-bindings/clock/mt6833-clk.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/pinctrl/mt6833-pinfunc.h>
+
+&pio_ml {
+	r1_scl_sda: camera-i2c2-pins {
+		pins {
+			pinmux = <PINMUX_GPIO101__FUNC_SCL2>,
+				 <PINMUX_GPIO102__FUNC_SDA2>;
+		};
+	};
+
+	r1_gpio_pair: camera-i2c2-return {
+		pins {
+			pinmux = <PINMUX_GPIO101__FUNC_GPIO101>,
+				 <PINMUX_GPIO102__FUNC_GPIO102>;
+		};
+	};
+};
+
+/ {
+	camera-main-id {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		i2c@11d21000 {
+			compatible = "mediatek,mt6833-i2c", "mediatek,mt8192-i2c";
+			status = "okay";
+			samsung,a22x-id-only;
+			reg = <0 0x11d21000 0 0x1000>, <0 0x10217180 0 0x180>;
+			interrupts = <0 114 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&imp_iic_wrap_ws CLK_IMPWS_AP_CLOCK_RO_I2C2>,
+				 <&infracfg_ao CLK_IFRAO_AP_DMA>;
+			clock-names = "main", "dma";
+			clock-frequency = <400000>;
+			clock-div = <1>;
+			pinctrl-names = "r1-active", "r1-return";
+			pinctrl-0 = <&r1_scl_sda>;
+			pinctrl-1 = <&r1_gpio_pair>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+	};
+};
+
+// SPDX-License-Identifier: GPL-2.0-only
+/* Explicit phandles avoid renumbering existing k166 nodes, even -@ symbols. */
+&r1_vcamio { phandle = <0x203>; };
+&r1_vtp { phandle = <0x205>; };
+&r1_scl_sda { phandle = <0x206>; };
+&r1_gpio_pair { phandle = <0x207>; };
+
+/* No compatible, no automatic binding, no driver or GPIO defaults. */
+&{/camera-power} {
+	status = "okay";
+	samsung,a22x-id-profile = "k166-w1-fifo-v2-g93";
+};
+
+/* Physical divider, programmed by the MT6833-only FIFO driver. */
+&{/camera-main-id/i2c@11d21000} {
+	clock-div = <5>;
+};

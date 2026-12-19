@@ -15,6 +15,9 @@
 #include <linux/module.h>
 #include <linux/regmap.h>
 #include <linux/slab.h>
+#ifdef CONFIG_A22X_MAIN_ID
+#include "../misc/a22x-id/r1/pmic/a22x-pmu-mark.h"
+#endif
 
 enum {
 	MT6360_SLAVE_TCPC = 0,
@@ -25,6 +28,9 @@ enum {
 };
 
 struct mt6360_ddata {
+#ifdef CONFIG_A22X_MAIN_ID
+	struct a22x_pmu_mark a22x_status;
+#endif
 	struct i2c_client *i2c[MT6360_SLAVE_MAX];
 	struct device *dev;
 	struct regmap *regmap;
@@ -406,6 +412,9 @@ static int mt6360_regmap_read(void *context, const void *reg, size_t reg_size,
 	struct i2c_client *i2c;
 	bool crc_needed = false;
 	int buf_len = MT6360_ALLOC_READ_SIZE(val_size);
+#ifdef CONFIG_A22X_MAIN_ID
+	bool a22x_status;
+#endif
 	int read_size = val_size;
 	u8 crc;
 	int ret;
@@ -430,8 +439,18 @@ static int mt6360_regmap_read(void *context, const void *reg, size_t reg_size,
 	buf[0] = I2C_ADDR_XLATE_8BIT(i2c->addr, I2C_SMBUS_READ);
 	buf[1] = reg_addr;
 
+#ifdef CONFIG_A22X_MAIN_ID
+	a22x_status = bank == MT6360_SLAVE_PMU && i2c->addr == MT6360_PMU_SLAVEID &&
+		      reg_size == 2 && reg_addr == 0xe7 && val_size == 1;
+	if (a22x_status)
+		a22x_pmu_enter(&ddata->a22x_status);
+#endif
 	ret = i2c_smbus_read_i2c_block_data(i2c, reg_addr, read_size,
 					    buf + MT6360_CRC_PREDATA_OFFSET);
+#ifdef CONFIG_A22X_MAIN_ID
+	if (a22x_status)
+		a22x_pmu_leave(&ddata->a22x_status);
+#endif
 	if (ret < 0)
 		return ret;
 	else if (ret != read_size)
@@ -625,3 +644,7 @@ module_i2c_driver(mt6360_driver);
 MODULE_AUTHOR("Gene Chen <gene_chen@richtek.com>");
 MODULE_DESCRIPTION("MT6360 I2C Driver");
 MODULE_LICENSE("GPL v2");
+
+#ifdef CONFIG_A22X_MAIN_ID
+#include "../misc/a22x-id/r1/pmic/a22x-boot-id.inc"
+#endif

@@ -169,3 +169,7 @@ endif
 obj-y					+= xilinx/
 obj-$(CONFIG_ARCH_ZYNQ)			+= zynq/
 obj-$(CONFIG_COMMON_CLK_ZYNQMP)         += zynqmp/
+
+ifdef CONFIG_A22X_MAIN_ID
+CFLAGS_clk.o += -I$(srctree)/drivers/misc/a22x-id/phy/policy -I$(srctree)/drivers/misc/a22x-id/phy/resources
+endif

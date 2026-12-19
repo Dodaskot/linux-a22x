@@ -5593,3 +5593,13 @@ void __init of_clk_init(const struct of_device_id *matches)
 	}
 }
 #endif
+
+#ifdef CONFIG_A22X_MAIN_ID
+#include "../misc/a22x-id/board/ccf/a22x-ccf.inc"
+#include "../misc/a22x-id/r1/mclk/a22x-r1-ccf.inc"
+#include "../misc/a22x-id/r1/anchor/a22x-r1-anchor.inc"
+#endif
+
+#ifdef CONFIG_A22X_MAIN_ID
+#include "../misc/a22x-id/r1/mux-pending/a22x-r1-mux-ccf.inc"
+#endif

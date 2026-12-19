@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-2.0-only
+ccflags-y += -Werror -I$(srctree)/drivers/pinctrl/mediatek
+ccflags-y += -I$(src)/phy/policy -I$(src)/phy/resources -I$(src)/sensor/powerclock
+obj-y += board/clocks/a22x-clocks.o
+obj-y += board/observe/a22x-observe.o
+obj-y += board/pads/a22x-pad-decode.o
+obj-y += board/pads/a22x-pad-linux.o
+obj-y += board/rails/a22x-rails.o
+obj-y += r1/anchor/a22x-r1-anchor.o
+obj-y += r1/core/a22x-r1-evidence.o
+obj-y += r1/core/a22x-r1.o
+obj-y += r1/core/entry.o
+obj-y += r1/core/pll.o
+obj-y += r1/i2c/a22x-r1-i2c.o
+obj-y += r1/mclk/a22x-r1-mclk.o
+obj-y += r1/pads/a22x-id-pads.o
+obj-y += r1/supply/a22x-supply.o
+obj-y += sensor/mclk/a22x-mclk.o
+obj-y += sensor/power/a22x-hi4821q-power.o
+obj-y += sensor/powerclock/a22x-powerclock.o

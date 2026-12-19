@@ -1454,3 +1454,7 @@ module_platform_driver(clk_mt6833_drv);
 
 MODULE_DESCRIPTION("MediaTek MT6833 clocks driver");
 MODULE_LICENSE("GPL");
+
+#ifdef CONFIG_A22X_MAIN_ID
+#include "../../misc/a22x-id/r1/mux-pending/a22x-r1-mux-top.inc"
+#endif

@@ -1800,6 +1800,11 @@
  * Connectivity (CONSYS + MT6631 A-die), driven by the vendor wmt_drv/btif/
  * wlan modules built out of tree (~/nura-a22x/conn).
  */
+/* Encoded SCO data via the stock CONSYS SRAM interface. */
+&btcvsd_snd {
+	status = "okay";
+};
+
 &{/btif@1100c000} {
 	clocks = <&infracfg_ao CLK_IFRAO_BTIF>, <&infracfg_ao CLK_IFRAO_AP_DMA>;
 	clock-names = "btifc", "apdmac";

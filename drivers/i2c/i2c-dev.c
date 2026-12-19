@@ -31,6 +31,10 @@
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 
+#ifdef CONFIG_A22X_MAIN_ID
+#include "../misc/a22x-id/r1/i2c/a22x-r1-private.h"
+#endif
+
 /*
  * An i2c_dev represents an i2c_adapter ... an I2C or SMBus master, not a
  * slave (i2c_client) with which messages will be exchanged.  It's coupled
@@ -670,6 +674,10 @@ static int i2cdev_attach_adapter(struct device *dev)
 	if (dev->type != &i2c_adapter_type)
 		return NOTIFY_DONE;
 	adap = to_i2c_adapter(dev);
+#ifdef CONFIG_A22X_MAIN_ID
+	if (a22x_r1_ap(dev_of_node(dev)))
+		return NOTIFY_DONE;
+#endif
 
 	i2c_dev = get_free_i2c_dev(adap);
 	if (IS_ERR(i2c_dev))

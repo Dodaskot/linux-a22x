@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config A22X_MAIN_ID
+	bool "A22x one-shot main sensor ID observation"
+	depends on ARM64 && ARM64_4K_PAGES && ARCH_MEDIATEK && OF && PM_SLEEP && SYSFS
+	depends on I2C_MT65XX=y && REGULATOR_MT6359=y && REGULATOR_MT6360=y
+	depends on COMMON_CLK_MT6833=y && PINCTRL_MT6833=y && MFD_SYSCON=y
+	help
+	  Private SM-A226B board candidate. Provide an explicitly initiated
+	  two-byte identification transaction, without a media pipeline or
+	  automatic sensor probe. This option by itself grants no permission
+	  to switch a rail, pin, clock or I2C controller. Leave disabled for
+	  all production builds.

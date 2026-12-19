@@ -75,3 +75,5 @@ obj-y				+= keba/
 obj-y				+= amd-sbi/
 obj-$(CONFIG_MISC_RP1)		+= rp1/
 obj-$(CONFIG_A22X_ABOV_SAR)	+= a22x-abov-sar.o
+
+obj-$(CONFIG_A22X_MAIN_ID) += a22x-id/

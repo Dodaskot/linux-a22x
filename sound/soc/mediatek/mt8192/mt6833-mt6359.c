@@ -310,6 +310,34 @@ SND_SOC_DAILINK_DEFS(i2s0,
 		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
 		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
 
+/* The internal MD1 interface uses the AFE PCM 2 DAI in both directions. */
+SND_SOC_DAILINK_DEFS(pcm2,
+		     DAILINK_COMP_ARRAY(COMP_CPU("PCM 2")),
+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
+
+#if IS_BUILTIN(CONFIG_SND_SOC_MTK_BTCVSD)
+/* The platform transports encoded packets, independently of the AFE. */
+SND_SOC_DAILINK_DEFS(btcvsd,
+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
+		     DAILINK_COMP_ARRAY(COMP_PLATFORM("18050000.mtk-btcvsd-snd")));
+
+static bool mt6833_btcvsd_present(void)
+{
+	struct device *dev;
+	bool present;
+
+	dev = bus_find_device_by_name(&platform_bus_type, NULL, btcvsd_platforms[0].name);
+	if (!dev)
+		return false;
+
+	present = !!snd_soc_lookup_component(dev, "mtk-btcvsd-snd");
+	put_device(dev);
+	return present;
+}
+#endif
+
 static struct snd_soc_dai_link mt6833_mt6359_dai_links[] = {
 	/* Front End DAI links */
 	{
@@ -392,6 +420,23 @@ static struct snd_soc_dai_link mt6833_mt6359_dai_links[] = {
 		.be_hw_params_fixup = mt6833_i2s_hw_params_fixup,
 		SND_SOC_DAILINK_REG(i2s0),
 	},
+	{
+		.name = "PCM 2",
+		.no_pcm = 1,
+		.ignore_suspend = 1,
+		/* Release the digital modem path before handset audio resumes. */
+		.ignore_pmdown_time = 1,
+		SND_SOC_DAILINK_REG(pcm2),
+	},
+#if IS_BUILTIN(CONFIG_SND_SOC_MTK_BTCVSD)
+	{
+		.name = "BTCVSD",
+		.stream_name = "BTCVSD",
+		.ignore = 1,
+		.ignore_pmdown_time = 1,
+		SND_SOC_DAILINK_REG(btcvsd),
+	},
+#endif
 };
 
 static const struct snd_soc_dapm_widget mt6833_mt6359_widgets[] = {
@@ -437,6 +482,16 @@ static int mt6833_mt6359_soc_card_probe(struct mtk_soc_card_data *soc_card_data,
 	struct snd_soc_card *card = soc_card_data->card_data->card;
 	struct device_node *amp;
 	int ret;
+
+#if IS_BUILTIN(CONFIG_SND_SOC_MTK_BTCVSD)
+	/* A missing optional provider must not defer the handset sound card. */
+	struct snd_soc_dai_link *link;
+	int i;
+
+	for_each_card_prelinks(card, i, link)
+		if (link->platforms == btcvsd_platforms)
+			link->ignore = !mt6833_btcvsd_present();
+#endif
 
 	/* the common code does not wait for the accdet component */
 	if (of_property_present(card->dev->of_node, "mediatek,accdet") &&

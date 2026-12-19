@@ -440,3 +440,7 @@ int devm_mtk_clk_mux_notifier_register(struct device *dev, struct clk *clk,
 EXPORT_SYMBOL_GPL(devm_mtk_clk_mux_notifier_register);
 
 MODULE_LICENSE("GPL");
+
+#ifdef CONFIG_A22X_MAIN_ID
+#include "../../misc/a22x-id/r1/mux-pending/a22x-r1-mux-provider.inc"
+#endif

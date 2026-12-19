@@ -712,7 +712,7 @@ static ssize_t mtk_btcvsd_snd_read(struct mtk_btcvsd_snd *bt,
 			int ret = wait_for_bt_irq(bt, bt->rx);
 
 			if (ret)
-				return read_count;
+				return ret;
 
 			continue;
 		}
@@ -800,7 +800,7 @@ static ssize_t mtk_btcvsd_snd_write(struct mtk_btcvsd_snd *bt,
 			int ret = wait_for_bt_irq(bt, bt->tx);
 
 			if (ret)
-				return written_size;
+				return ret;
 
 			continue;
 		}
@@ -891,6 +891,8 @@ static int mtk_pcm_btcvsd_close(struct snd_soc_component *component,
 	dev_dbg(bt->dev, "%s(), stream %d\n", __func__, substream->stream);
 
 	mtk_btcvsd_snd_set_state(bt, bt_stream, BT_SCO_STATE_IDLE);
+	/* The other direction may keep the shared audio IRQ enabled. */
+	synchronize_irq(bt->irq_id);
 	bt_stream->substream = NULL;
 	return 0;
 }
@@ -901,8 +903,7 @@ static int mtk_pcm_btcvsd_hw_params(struct snd_soc_component *component,
 {
 	struct mtk_btcvsd_snd *bt = snd_soc_component_get_drvdata(component);
 
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK &&
-	    params_buffer_bytes(hw_params) % bt->tx->packet_size != 0) {
+	if (params_buffer_bytes(hw_params) % get_bt_stream(bt, substream)->packet_size) {
 		dev_warn(bt->dev, "%s(), error, buffer size %d not valid\n",
 			 __func__,
 			 params_buffer_bytes(hw_params));
@@ -1018,11 +1019,19 @@ static int mtk_pcm_btcvsd_copy(struct snd_soc_component *component,
 			       struct iov_iter *buf, unsigned long count)
 {
 	struct mtk_btcvsd_snd *bt = snd_soc_component_get_drvdata(component);
+	ssize_t copied;
 
+	/* ALSA accounts the entire request on any nonnegative result. */
+	if (count % get_bt_stream(bt, substream)->packet_size)
+		return -EINVAL;
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
-		return mtk_btcvsd_snd_write(bt, buf, count);
+		copied = mtk_btcvsd_snd_write(bt, buf, count);
 	else
-		return mtk_btcvsd_snd_read(bt, buf, count);
+		copied = mtk_btcvsd_snd_read(bt, buf, count);
+
+	if (copied < 0)
+		return copied;
+	return copied == count ? 0 : -EIO;
 }
 
 /* kcontrol */
@@ -1298,7 +1307,7 @@ static int mtk_btcvsd_snd_probe(struct platform_device *pdev)
 		return irq_id < 0 ? irq_id : -ENXIO;
 
 	ret = devm_request_irq(dev, irq_id, mtk_btcvsd_snd_irq_handler,
-			       IRQF_TRIGGER_LOW, "BTCVSD_ISR_Handle",
+			       IRQF_NO_AUTOEN, "BTCVSD_ISR_Handle",
 			       (void *)btcvsd);
 	if (ret) {
 		dev_err(dev, "could not request_irq for BTCVSD_ISR_Handle\n");
@@ -1351,7 +1360,10 @@ static int mtk_btcvsd_snd_probe(struct platform_device *pdev)
 	btcvsd->bt_reg_ctl = btcvsd->bt_pkv_base +
 			     btcvsd->cvsd_packet_indicator;
 
-	/* init state */
+	/* The DT supplies the trigger. Keep the line off until prepare. */
+	btcvsd->irq_disabled = 1;
+	mtk_btcvsd_snd_irq_disable(btcvsd);
+
 	mtk_btcvsd_snd_set_state(btcvsd, btcvsd->tx, BT_SCO_STATE_IDLE);
 	mtk_btcvsd_snd_set_state(btcvsd, btcvsd->rx, BT_SCO_STATE_IDLE);
 
